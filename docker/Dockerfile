@@ -42,7 +42,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 # version every time, until a maintainer bumps DEBIAN_SNAPSHOT below.
 #
 # This image is a transient build environment processing trusted input
-# (SHA-pinned secp256k1 source); it doesn't run as a service or process
+# (the secp256k1 source archive, checked against the sha256 in
+# secp256k1/sources.mk); it doesn't run as a service or process
 # untrusted data, so we deliberately trade automatic security-update
 # pickup for fully-deterministic builds.
 #
@@ -76,6 +77,7 @@ RUN apt-get update \
     && apt-get install --no-install-recommends -y \
         build-essential \
         ccache \
+        curl \
         gcc-aarch64-linux-gnu \
         gcc-arm-linux-gnueabihf \
         gcc-mingw-w64-x86-64 \

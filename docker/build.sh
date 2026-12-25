@@ -2,30 +2,30 @@
 # Convenience wrapper around secp256k1/Makefile that selects the right
 # toolchain triple and CFLAGS for a named target.
 #
-# Source is fixed to secp256k1-zkp (the Blockstream fork) because Liquid
-# support requires its extra crypto modules (generator, pedersen,
-# rangeproof, surjectionproof). This can be swapped to
-# upstream bitcoin-core/secp256k1 in the future, once Liquid lives in a
-# separate external module that owns its own zkp build.
+# The source comes from secp256k1/sources.mk. SOURCE picks one of its
+# entries: bitcoin-core (the default) or zkp, which adds the modules embit's
+# Liquid code needs. The Makefile downloads the source archive and checks its
+# sha256 before it builds.
 #
 # Output lands at:
-#   secp256k1/build/libsecp256k1_<platform>_<arch>.{so,dll}
+#   secp256k1/build/<source>/libsecp256k1_<platform>_<arch>.{so,dll}
 # (the Makefile decides the filename based on PLATFORM and ARCH it sees.)
 #
-# amd64 and windows builds are also copied to secp256k1/secp256k1-zkp/.libs/,
-# where the embit ctypes loader looks first. ARM builds are not: they are for
-# another device, and a copy there would replace the build host's library.
+# amd64 and windows builds are also copied to secp256k1/.libs/, where the
+# embit ctypes loader looks first. ARM builds are not: they are for another
+# device, and a copy there would replace the build host's library.
 #
 # Run inside the docker image:
 #   docker run --rm -v "$PWD":/embit -v "$PWD/.ccache":/ccache embit-libsecp <target>
+#   docker run --rm -e SOURCE=zkp -v "$PWD":/embit embit-libsecp <target>
 #
 # Targets:
 #   amd64        Native Linux x86_64 build
 #   armv7l       Cross-compile for Raspberry Pi 2/3 / armhf
 #   aarch64      Cross-compile for arm64 (Pi 4/5, modern ARM Linux)
 #   windows      Cross-compile to .dll via mingw-w64
-#   all          Build every target above in sequence into secp256k1/build/
-#                without overwriting secp256k1/secp256k1-zkp/.libs/.
+#   all          Build every target above in sequence into
+#                secp256k1/build/<source>/ without overwriting secp256k1/.libs/.
 #                Individual failures do not abort the run; the script exits
 #                non-zero at the end if any target failed, so a single
 #                invocation surfaces every broken target at once.
@@ -40,7 +40,8 @@ set -euo pipefail
 SECP_DIR="/embit/secp256k1"
 
 usage() {
-    sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'
+    # Print the comment block at the top of this file, without its "# ".
+    awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
 }
 
 if [ "$#" -lt 1 ] || [ "$1" = "--help" ] || [ "$1" = "-h" ]; then
@@ -68,12 +69,6 @@ fi
 if [ ! -d "${SECP_DIR}" ]; then
     echo "ERROR: ${SECP_DIR} not found. Mount the embit repo at /embit:" >&2
     echo "  docker run --rm -v \"\$PWD\":/embit ... <target>" >&2
-    exit 1
-fi
-
-if [ ! -d "${SECP_DIR}/secp256k1-zkp" ] || [ -z "$(ls -A "${SECP_DIR}/secp256k1-zkp" 2>/dev/null || true)" ]; then
-    echo "ERROR: secp256k1-zkp submodule is not checked out." >&2
-    echo "  git submodule update --init --recursive" >&2
     exit 1
 fi
 
@@ -136,24 +131,34 @@ esac
 
 cd "${SECP_DIR}"
 
+# Ask the Makefile which source it builds and where the output goes, so the
+# names below follow SOURCE however the caller set it.
+SOURCE_NAME="$(make -s "${MAKE_ARGS[@]}" "$@" print-SOURCE)"
+BUILD_DIR="$(make -s "${MAKE_ARGS[@]}" "$@" print-BUILD_DIR)"
+BUILT_PATH="$(make -s "${MAKE_ARGS[@]}" "$@" print-OUTPUT)"
+if [ "$(basename "${BUILT_PATH}")" != "${BUILT_NAME}" ]; then
+    echo "ERROR: the Makefile would build ${BUILT_PATH}, not ${BUILT_NAME}." >&2
+    exit 1
+fi
+
 # Remove stale intermediate objects from any previous build that may have
 # targeted a different architecture (e.g. an earlier native macOS `make`
 # run leaving a Mach-O secp256k1.o behind). Per-target .so/.dll outputs
-# in build/ are preserved so consecutive cross-compile invocations don't
-# clobber each other.
-rm -f build/*.o build/*.d
+# in build/<source>/ are preserved so consecutive cross-compile invocations
+# don't clobber each other.
+rm -f "${BUILD_DIR}"/*.o "${BUILD_DIR}"/*.d
 
 make "${MAKE_ARGS[@]}" "$@"
 
-# Stage only the artifact produced by THIS invocation at the autotools-
-# conventional path the embit ctypes loader checks first
-# (secp256k1/secp256k1-zkp/.libs/). Staging exactly the current target's
+# Stage only the artifact produced by THIS invocation at the path the embit
+# ctypes loader checks first (secp256k1/.libs/). Staging exactly the current
+# target's
 # output -- rather than globbing every libsecp256k1_*.so/.dll in build/ --
 # keeps prior runs' outputs from racing for the staged slot (last-glob-win
 # is shell-alphabetical, not what the caller asked for) and ensures the
 # staged file matches what the caller actually requested.
-if [ ! -f "${SECP_DIR}/build/${BUILT_NAME}" ]; then
-    echo "ERROR: expected build/${BUILT_NAME} not found after make. Did the build silently fail?" >&2
+if [ ! -f "${SECP_DIR}/${BUILT_PATH}" ]; then
+    echo "ERROR: expected ${BUILT_PATH} not found after make. Did the build silently fail?" >&2
     exit 1
 fi
 
@@ -176,18 +181,18 @@ if [ "${EMBIT_SKIP_STAGE:-0}" != "1" ]; then
             exit 1
             ;;
     esac
-    LIBS_DIR="${SECP_DIR}/secp256k1-zkp/.libs"
+    LIBS_DIR="${SECP_DIR}/.libs"
     mkdir -p "${LIBS_DIR}"
     # The staged path may be a symlink into build/, which cp would write through.
     rm -f "${LIBS_DIR}/${STAGED_NAME}"
-    cp "${SECP_DIR}/build/${BUILT_NAME}" "${LIBS_DIR}/${STAGED_NAME}"
-    echo "Staged: ${SECP_DIR}/build/${BUILT_NAME} -> ${LIBS_DIR}/${STAGED_NAME}"
+    cp "${SECP_DIR}/${BUILT_PATH}" "${LIBS_DIR}/${STAGED_NAME}"
+    echo "Staged: ${SECP_DIR}/${BUILT_PATH} -> ${LIBS_DIR}/${STAGED_NAME} (source: ${SOURCE_NAME})"
 fi
 
 # Surface a brief summary of what was built and where.
 echo ""
 echo "Built artifacts:"
-find "${SECP_DIR}/build" -maxdepth 1 -type f \( -name '*.so' -o -name '*.dll' \) -print
+find "${SECP_DIR}/${BUILD_DIR}" -maxdepth 1 -type f \( -name '*.so' -o -name '*.dll' \) -print
 
 if command -v ccache >/dev/null 2>&1; then
     echo ""

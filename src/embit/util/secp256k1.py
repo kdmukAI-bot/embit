@@ -26,7 +26,7 @@ class Libsecp256k1NotAvailable(ImportError):
         "container at docker/ in the embit source tree -- see "
         "docker/README.md. You may also place a prebuilt libsecp256k1 "
         "shared library on your system loader path or at "
-        "secp256k1/secp256k1-zkp/.libs/ in the embit source tree.\n"
+        "secp256k1/.libs/ in the embit source tree.\n"
         "\n"
         "On MicroPython, rebuild the firmware with the secp256k1 native "
         "module enabled."

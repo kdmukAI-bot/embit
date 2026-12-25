@@ -18,14 +18,7 @@
 #undef USE_SCALAR_INV_NUM
 #undef ECMULT_WINDOW_SIZE
 
-#define ENABLE_MODULE_ECDH 1
-#define ENABLE_MODULE_RECOVERY 1
-#define ENABLE_MODULE_GENERATOR 1
-#define ENABLE_MODULE_RANGEPROOF 1
-#define ENABLE_MODULE_SURJECTIONPROOF 1
-#define ENABLE_MODULE_MUSIG 1
-#define ENABLE_MODULE_EXTRAKEYS 1
-#define ENABLE_MODULE_SCHNORRSIG 1
+/* The modules come from the Makefile, which picks them for each source. */
 
 
 #define USE_NUM_NONE 1

@@ -43,8 +43,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v6
-        with:
-          submodules: recursive
 
       - uses: actions/setup-python@v6
         with:
@@ -74,14 +72,14 @@ jobs:
         # by the runner uid instead of root, so subsequent steps (pytest,
         # SHA256SUMS write, etc.) can read and overwrite them.
         # build.sh auto-stages the resulting .so at
-        # secp256k1/secp256k1-zkp/.libs/libsecp256k1.so, so no separate
-        # staging step is needed.
+        # secp256k1/.libs/libsecp256k1.so, so no separate staging step is
+        # needed.
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" \
             -v "${{ github.workspace }}":/embit \
             embit-libsecp:ci amd64
-          file secp256k1/secp256k1-zkp/.libs/libsecp256k1.so
+          file secp256k1/.libs/libsecp256k1.so
 
       - name: Tests
         run: pytest
@@ -93,8 +91,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v6
-        with:
-          submodules: recursive
 
       - uses: actions/setup-python@v6
         with:
@@ -114,16 +110,16 @@ jobs:
 
       - name: Stage libsecp256k1 where the ctypes loader expects it
         run: |
-          mkdir -p secp256k1/secp256k1-zkp/.libs
+          mkdir -p secp256k1/.libs
           # Makefile output filename includes platform/arch; pick whichever .dylib landed.
           shopt -s nullglob
-          built=(secp256k1/build/libsecp256k1_*.dylib)
+          built=(secp256k1/build/bitcoin-core/libsecp256k1_*.dylib)
           if [ ${#built[@]} -eq 0 ]; then
-              echo "No libsecp256k1_*.dylib in secp256k1/build/" >&2
+              echo "No libsecp256k1_*.dylib in secp256k1/build/bitcoin-core/" >&2
               exit 1
           fi
-          cp "${built[0]}" secp256k1/secp256k1-zkp/.libs/libsecp256k1.dylib
-          file secp256k1/secp256k1-zkp/.libs/libsecp256k1.dylib
+          cp "${built[0]}" secp256k1/.libs/libsecp256k1.dylib
+          file secp256k1/.libs/libsecp256k1.dylib
 
       - name: Tests
         run: pytest
@@ -135,8 +131,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v6
-        with:
-          submodules: recursive
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
@@ -152,7 +146,7 @@ jobs:
 
       - name: Cross-compile every reproducible target
         # --user keeps the build output owned by the runner uid so the
-        # SHA256SUMS step below can write into secp256k1/build/.
+        # SHA256SUMS step below can write into secp256k1/build/bitcoin-core/.
         # `all` is a build.sh pseudo-target that loops over every supported
         # arch and continues past individual failures, so this job surfaces
         # every broken target at once instead of stopping at the first.
@@ -165,21 +159,22 @@ jobs:
       - name: Verify each artifact reports the expected architecture
         run: |
           set -e
-          ls -la secp256k1/build/
-          file secp256k1/build/libsecp256k1_linux_x86_64.so   | grep -i 'x86-64'
-          file secp256k1/build/libsecp256k1_linux_armv7l.so   | grep -i 'ARM' | grep -i 'EABI5'
-          file secp256k1/build/libsecp256k1_linux_aarch64.so  | grep -i 'aarch64'
-          file secp256k1/build/libsecp256k1_windows_amd64.dll | grep -i 'PE32+'
+          ls -la secp256k1/build/bitcoin-core/
+          file secp256k1/build/bitcoin-core/libsecp256k1_linux_x86_64.so   | grep -i 'x86-64'
+          file secp256k1/build/bitcoin-core/libsecp256k1_linux_armv7l.so   | grep -i 'ARM' | grep -i 'EABI5'
+          file secp256k1/build/bitcoin-core/libsecp256k1_linux_aarch64.so  | grep -i 'aarch64'
+          file secp256k1/build/bitcoin-core/libsecp256k1_windows_amd64.dll | grep -i 'PE32+'
 
       - name: Compute and publish SHA256SUMS for the produced binaries
         run: |
           set -e
-          cd secp256k1/build
+          cd secp256k1/build/bitcoin-core
 
           # Gather the reproducible-build inputs so consumers can confirm they
           # built against the same recipe before comparing hashes.
           embit_commit="$(git -C "${{ github.workspace }}" rev-parse HEAD)"
-          zkp_commit="$(git -C "${{ github.workspace }}/secp256k1/secp256k1-zkp" rev-parse HEAD)"
+          source_repo="$(make -s -C "${{ github.workspace }}/secp256k1" print-SOURCE_REPO)"
+          source_commit="$(make -s -C "${{ github.workspace }}/secp256k1" print-SOURCE_COMMIT)"
           debian_snapshot="$(grep -E '^ARG DEBIAN_SNAPSHOT=' "${{ github.workspace }}/docker/Dockerfile" | head -n1 | cut -d= -f2)"
           # Scan every token after `FROM` and pick the one that starts with
           # `debian:`. Robust against the Dockerfile's optional
@@ -189,14 +184,14 @@ jobs:
 
           {
             echo "# embit commit:        ${embit_commit}"
-            echo "# secp256k1-zkp:       ${zkp_commit}"
+            echo "# libsecp256k1 source: ${source_repo} ${source_commit}"
             echo "# debian base image:   ${debian_digest}"
             echo "# debian snapshot:     ${debian_snapshot}"
             echo "#"
             echo "# Verify against your own Docker build with:"
             echo "#   docker build -t embit-libsecp docker/ && \\"
             echo "#     docker run --rm -v \"\$PWD\":/embit embit-libsecp <target>"
-            echo "#   cd secp256k1/build && sha256sum -c SHA256SUMS"
+            echo "#   cd secp256k1/build/bitcoin-core && sha256sum -c SHA256SUMS"
             echo ""
             sha256sum \
               libsecp256k1_linux_x86_64.so \
@@ -219,7 +214,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: libsecp256k1-sha256sums
-          path: secp256k1/build/SHA256SUMS
+          path: secp256k1/build/bitcoin-core/SHA256SUMS
 
   package:
     name: Build and verify artifacts
