@@ -11,6 +11,12 @@
 #   secp256k1/build/<source>/libsecp256k1_<platform>_<arch>.{so,dll,dylib}
 # (the Makefile decides the filename based on PLATFORM and ARCH it sees.)
 #
+# Each build is compared with the expected hash in secp256k1/sha256/<source>.txt,
+# and a mismatch fails the build. A build with extra make arguments (custom
+# flags) is not compared, since those change the bytes. After a deliberate
+# change to the image or the flags, EMBIT_WRITE_HASHES=1 writes the new hash
+# into the file instead; commit the change so reviewers see it.
+#
 # amd64, windows, and macOS builds are also copied to secp256k1/.libs/, where
 # the embit ctypes loader looks first. Linux ARM builds are not: they are for
 # another device, and a copy there would replace the build host's library.
@@ -18,6 +24,7 @@
 # Run inside the docker image:
 #   docker run --rm -v "$PWD":/embit -v "$PWD/.ccache":/ccache embit-libsecp <target>
 #   docker run --rm -e SOURCE=zkp -v "$PWD":/embit embit-libsecp <target>
+#   docker run --rm -e EMBIT_WRITE_HASHES=1 -v "$PWD":/embit embit-libsecp all
 #
 # Targets:
 #   amd64        Native Linux x86_64 build
@@ -179,6 +186,42 @@ make "${MAKE_ARGS[@]}" "$@"
 if [ ! -f "${SECP_DIR}/${BUILT_PATH}" ]; then
     echo "ERROR: expected ${BUILT_PATH} not found after make. Did the build silently fail?" >&2
     exit 1
+fi
+
+# Compare the build with the committed hash. SOURCE=... is the only extra
+# make argument that keeps the comparison meaningful.
+HASH_FILE="${SECP_DIR}/sha256/${SOURCE_NAME}.txt"
+custom_args=0
+for arg in "$@"; do
+    case "${arg}" in
+        SOURCE=*) ;;
+        *) custom_args=1 ;;
+    esac
+done
+actual_hash="$(sha256sum "${SECP_DIR}/${BUILT_PATH}" | cut -d' ' -f1)"
+expected_hash="$(awk -v f="${BUILT_NAME}" '$2 == f { print $1 }' "${HASH_FILE}" 2>/dev/null || true)"
+if [ "${custom_args}" = "1" ]; then
+    echo "Not compared with sha256/${SOURCE_NAME}.txt: custom make arguments ($*)."
+elif [ "${EMBIT_WRITE_HASHES:-0}" = "1" ]; then
+    mkdir -p "$(dirname "${HASH_FILE}")"
+    touch "${HASH_FILE}"
+    { grep -v "  ${BUILT_NAME}\$" "${HASH_FILE}" || true
+      echo "${actual_hash}  ${BUILT_NAME}"
+    } | sort -k2 > "${HASH_FILE}.new"
+    mv "${HASH_FILE}.new" "${HASH_FILE}"
+    echo "Wrote ${actual_hash}  ${BUILT_NAME} to sha256/${SOURCE_NAME}.txt"
+elif [ -z "${expected_hash}" ]; then
+    echo "ERROR: sha256/${SOURCE_NAME}.txt has no hash for ${BUILT_NAME}." >&2
+    exit 3
+elif [ "${expected_hash}" != "${actual_hash}" ]; then
+    echo "ERROR: ${BUILT_NAME} does not match sha256/${SOURCE_NAME}.txt." >&2
+    echo "  expected ${expected_hash}" >&2
+    echo "  built    ${actual_hash}" >&2
+    echo "  If the image or the flags changed on purpose, rebuild with" >&2
+    echo "  EMBIT_WRITE_HASHES=1 and commit the updated file." >&2
+    exit 3
+else
+    echo "Matches sha256/${SOURCE_NAME}.txt: ${actual_hash}  ${BUILT_NAME}"
 fi
 
 # ARM builds are for another device: staging one would replace the library

@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - master
+      # SeedSigner's fork branches
+      - seedsigner-*
     paths:
       - ".github/workflows/**"
       - "pyproject.toml"
