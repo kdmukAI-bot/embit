@@ -2,6 +2,12 @@
 
 A minimal bitcoin library for MicroPython and Python 3.10+ with a focus on embedded systems.
 
+> **This branch is SeedSigner's fork of embit 0.8.2.** It requires libsecp256k1
+> and builds it from pinned sources, checking every Docker build against hashes
+> committed in [`secp256k1/sha256/`](./secp256k1/sha256/). It exists so that
+> SeedSigner can move past embit 0.8.0 before an upstream embit release supports
+> a current libsecp256k1. [CHANGELOG.md](./CHANGELOG.md) lists what it changes.
+
 Should remain minimal to fit in a microcontroller. Also easy to audit.
 
 Examples can be found in [`examples/`](./examples) folder.
@@ -26,14 +32,16 @@ To install in development mode (editable) clone and run `pip3 install -e .` from
 
 PyPI artifacts are pure Python and do not bundle prebuilt `libsecp256k1` binaries.
 On CPython, `libsecp256k1` is a hard runtime requirement -- there is no pure-Python
-fallback. If the library is missing, `import embit` fails fast with
-`embit.util.secp256k1.Libsecp256k1NotAvailable` (a subclass of `ImportError`)
+fallback. If the library is missing, importing `embit.util.secp256k1` (or any module
+that depends on it, such as `embit.ec`, `embit.bip32`, or `embit.psbt`) fails fast
+with `embit.util.secp256k1.Libsecp256k1NotAvailable` (a subclass of `ImportError`)
 whose message describes how to build the library. This is a build/setup
-error, not a runtime condition to be detected later.
+error, not a runtime condition to be detected later. Modules that do not use
+the library, such as `embit.bip39` and `embit.bech32`, import without it.
 
 ctypes library discovery order is:
 
-1. `secp256k1/secp256k1-zkp/.libs` (repo-local build outputs)
+1. `secp256k1/.libs` (repo-local build outputs)
 2. system loader (`libsecp256k1`)
 3. system loader (`secp256k1`)
 4. `src/embit/util/prebuilt/*` (compatibility-only path; no binaries are shipped in package artifacts)
@@ -44,8 +52,10 @@ Build options:
   Fast and dependency-light; recommended for macOS and Linux x86_64
   development.
 - **Docker container** -- the self-contained cross-compile environment in
-  [`docker/`](./docker/README.md) covers ARMv6L (Pi Zero), ARMv7, aarch64,
-  and Windows. Recommended for any embedded ARM target or Windows build.
+  [`docker/`](./docker/README.md) covers ARMv7, aarch64, Windows, and macOS
+  (through a pinned zig). Recommended for those ARM targets, for Windows, and
+  for macOS builds that should match the committed hashes. ARMv6 (Pi Zero)
+  is built natively on the device.
   See the Docker README for an honest accounting of what is and isn't
   reproducible.
 

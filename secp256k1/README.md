@@ -14,33 +14,35 @@ should never reach an end user.
 
 | Platform                              | Recommended path                                                       |
 | ------------------------------------- | ---------------------------------------------------------------------- |
-| macOS (Intel or Apple Silicon)        | **Native build** -- see below. Fast, no extra dependencies beyond Xcode CLT. |
+| macOS (Intel or Apple Silicon)        | The Docker container, which cross-compiles with a pinned zig and gives the committed hashes, or a native build (see below). |
 | Linux x86_64 (development)            | Native build, or the Docker container in [`../docker/`](../docker/) for a self-contained build environment. |
-| Linux ARM (Raspberry Pi, embedded)    | **Docker container** -- handles cross-compilation for `armv6l`, `armv7l`, `aarch64`. See [`../docker/README.md`](../docker/README.md). |
+| Linux ARM (Raspberry Pi, embedded)    | **Docker container** for `armv7l` and `aarch64`. See [`../docker/README.md`](../docker/README.md). |
+| Raspberry Pi Zero / Pi 1 (ARMv6)      | Native build on the device (see below). The container's toolchain can't target ARMv6. |
 | Windows (.dll)                        | **Docker container** -- mingw cross-compile, see [`../docker/README.md`](../docker/README.md). |
 | Microcontroller (STM32, ESP32, etc.)  | **Built separately in the firmware project's own build environment.** See "Microcontroller targets" below. |
 
-## Clone `embit` recursively
+## Sources
 
-We use the **libsecp256k1** fork --
-[**secp256k1-zkp**](https://github.com/ElementsProject/secp256k1-zkp) -- because
-Liquid support needs its extra crypto modules (ECDH, generator, pedersen,
-rangeproof, surjectionproof, musig, schnorrsig).
+[`sources.mk`](sources.mk) names the libsecp256k1 sources that the Makefile
+can build, each with a full commit ID and the sha256 of GitHub's archive of that
+commit:
 
-Start by cloning `embit` with `--recursive`:
+- **`bitcoin-core`** (the default): plain
+  [bitcoin-core/secp256k1](https://github.com/bitcoin-core/secp256k1). It has
+  every module `embit` uses outside Liquid.
+- **`zkp`**: [secp256k1-zkp](https://github.com/ElementsProject/secp256k1-zkp),
+  which adds the modules `embit.liquid` needs (generator, pedersen, rangeproof,
+  surjectionproof, musig). With the `bitcoin-core` source, the tests that need
+  them skip.
 
-```sh
-git clone --recursive https://github.com/diybitcoinhardware/embit.git
-```
+The first build downloads the archive for the chosen source, checks its
+sha256, and unpacks it into `source/`, which git ignores. A later build checks
+the archive again before it unpacks it. `make fetch` does only the download
+and unpacking, so the build itself can then run without network access.
 
-If you already cloned without `--recursive`, run:
-
-```sh
-git submodule update --init --recursive
-```
-
-If you see `make: *** No rule to make target 'build/secp256k1.o'`, the
-submodule isn't initialized -- run the line above first.
+The commit is the one `embit`'s bindings were written for. A newer
+libsecp256k1 release changed the API those bindings call, so a library built
+from it doesn't work with this version of `embit`.
 
 ## Native build (Linux, macOS)
 
@@ -49,47 +51,54 @@ Makefile that handles `PLATFORM` and `ARCH` detection from `uname` for you.
 
 ```sh
 cd secp256k1
-make
+make                # bitcoin-core source
+make SOURCE=zkp     # zkp source
 ```
 
-Output lands at `secp256k1/build/libsecp256k1_<platform>_<arch>.{so,dylib}`.
+Output lands at `secp256k1/build/<source>/libsecp256k1_<platform>_<arch>.{so,dylib}`.
+The download needs `curl`. The hash check needs `sha256sum` (Linux) or
+`shasum` (macOS).
+
+A native build uses your own compiler, so its bytes generally differ from the
+hashes committed in `sha256/`. Those hashes belong to the Docker builds.
 
 ### Clean
 
 ```sh
-make clean
+make clean          # build outputs
+make distclean      # build outputs and downloaded sources
 ```
 
 ## Make `embit` find your built library (all platforms)
 
-**This step applies to every build path -- native or Docker, Linux, macOS, or
-Windows.** The Makefile writes its output to `secp256k1/build/`, but
+**This step applies to every build path: native or Docker, Linux, macOS, or
+Windows.** The Makefile writes its output to `secp256k1/build/<source>/`, but
 `embit`'s ctypes loader searches a different set of paths in this order:
 
-1. `secp256k1/secp256k1-zkp/.libs/libsecp256k1.{so,dylib,dll}` (autotools convention)
+1. `secp256k1/.libs/libsecp256k1.{so,dylib,dll}`
 2. System loader (`ctypes.util.find_library("libsecp256k1")` then `"secp256k1"`)
 3. `src/embit/util/prebuilt/` (compatibility-only path; no binaries shipped)
 
 After building, copy or symlink the artifact into the `.libs/` path so the
-loader finds your zkp build first. (The Docker container's `build.sh`
+loader finds your build first. (The Docker container's `build.sh`
 wrapper does this for you automatically. Native `make` does not -- you'll
 need to run the `cp` yourself.) Examples (substitute the actual filename for
 your platform):
 
 ```sh
-mkdir -p secp256k1/secp256k1-zkp/.libs
+mkdir -p secp256k1/.libs
 
 # macOS Apple Silicon
-cp secp256k1/build/libsecp256k1_darwin_arm64.dylib \
-   secp256k1/secp256k1-zkp/.libs/libsecp256k1.dylib
+cp secp256k1/build/bitcoin-core/libsecp256k1_darwin_arm64.dylib \
+   secp256k1/.libs/libsecp256k1.dylib
 
 # Linux x86_64
-cp secp256k1/build/libsecp256k1_linux_x86_64.so \
-   secp256k1/secp256k1-zkp/.libs/libsecp256k1.so
+cp secp256k1/build/bitcoin-core/libsecp256k1_linux_x86_64.so \
+   secp256k1/.libs/libsecp256k1.so
 
-# Raspberry Pi Zero (after a Docker cross-compile)
-cp secp256k1/build/libsecp256k1_linux_armv6l.so \
-   secp256k1/secp256k1-zkp/.libs/libsecp256k1.so
+# Raspberry Pi Zero (after a native build on the device)
+cp secp256k1/build/bitcoin-core/libsecp256k1_linux_armv6l.so \
+   secp256k1/.libs/libsecp256k1.so
 ```
 
 Alternatively, install the artifact to a standard system library location
@@ -99,31 +108,32 @@ loader resolves it. Either approach works.
 ### ⚠️ macOS / Homebrew compatibility
 
 If you have Homebrew's `libsecp256k1` installed (`brew install secp256k1`),
-you **must** do the `.libs/` copy step above. Homebrew ships upstream
-`bitcoin-core/secp256k1`, not the `secp256k1-zkp` fork that `embit` requires:
+you **must** do the `.libs/` copy step above. Homebrew ships a current
+`bitcoin-core/secp256k1` release, and this version of `embit` needs the
+2021 commit in `sources.mk`:
 
-- Upstream is missing some legacy symbol aliases that `embit`'s ctypes
+- Current releases have dropped legacy symbol aliases that `embit`'s ctypes
   wrapper binds (e.g. `secp256k1_ec_privkey_negate`, which was renamed to
   `secp256k1_ec_seckey_negate`).
-- Upstream is missing all of the ZKP/Liquid extras (ECDH, generator,
-  pedersen, rangeproof, surjectionproof, musig).
+- Their Schnorr signing function takes different arguments from the 2021
+  one that `embit`'s wrapper calls.
 
-If the loader picks up Homebrew's version before your zkp build, `embit`
+If the loader picks up Homebrew's version before your build, `embit`
 will fail to initialize with messages like:
 
 ```
 dlsym(...): symbol not found  ->  secp256k1_ec_privkey_negate
 ```
 
-Staging your build at `secp256k1/secp256k1-zkp/.libs/libsecp256k1.dylib`
+Staging your build at `secp256k1/.libs/libsecp256k1.dylib`
 puts it ahead of the system loader and avoids the conflict.
 
 ## Cross-compilation
 
-For ARM (Raspberry Pi, embedded) and Windows targets, use the Docker
-container at [`../docker/README.md`](../docker/README.md). It bundles all
-required cross-toolchains and exposes a single-command wrapper
-(`build.sh armv6l`, `build.sh windows`, etc.). See its
+For ARM (Raspberry Pi 2 and later, embedded), Windows, and macOS targets,
+use the Docker container at [`../docker/README.md`](../docker/README.md). It
+bundles all required cross-toolchains and exposes a single-command wrapper
+(`build.sh armv7l`, `build.sh windows`, `build.sh macos-arm64`, etc.). See its
 "Reproducibility properties" section for what's pinned.
 
 ## Microcontroller targets

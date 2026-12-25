@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2+seedsigner.1] - 2026-12-25
+
+SeedSigner's fork of 0.8.2, on the `seedsigner-0.8.2` branch of
+`kdmukAI-bot/embit`. The bindings are unchanged from 0.8.2, so the library
+must come from the 2021 sources this fork pins.
+
+### Removed
+
+- Remove the pure-Python secp256k1 fallback. Importing a module that needs
+  libsecp256k1 without it raises `Libsecp256k1NotAvailable` (embit PR #135).
+- Remove the `secp256k1-zkp` submodule.
+
+### Added
+
+- Add a Docker build environment for libsecp256k1 (embit PR #135), with the
+  later fixes from embit's `hardened` branch: no live Debian sources beside
+  the snapshot, no armv6l target, and safer staging.
+- Add `secp256k1/sources.mk`, which pins each libsecp256k1 source by full
+  commit ID and by the sha256 of GitHub's archive of that commit. The
+  Makefile downloads the archive and checks it before every unpack.
+- Add a `SOURCE` build option: plain `bitcoin-core/secp256k1` at `1758a92`
+  (the default) or `secp256k1-zkp` at `d9560e0`, which adds the modules
+  `embit.liquid` needs.
+- Build macOS arm64 and x86_64 libraries in the Docker image with a pinned
+  zig.
+- Commit the expected hash of every Docker-built library in
+  `secp256k1/sha256/`. `docker/build.sh` and CI fail on a mismatch.
+- Run the tests in CI with the hash-checked libraries on Linux x86_64 and
+  arm64, macOS arm64 and x86_64, and Windows x86_64.
+
+### Changed
+
+- Move the repo-local library path the loader checks first from
+  `secp256k1/secp256k1-zkp/.libs/` to `secp256k1/.libs/`.
+- Set the package version, which 0.8.2 left at 0.8.1.
+
 ## [0.8.2] - 2026-08-08
 
 ### Changed
