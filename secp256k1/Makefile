@@ -57,12 +57,17 @@ vpath %.c $(sort $(dir $(C_SOURCES)))
 
 DEPS := $(OBJS:.o=.d)
 
+# EXTRA_CFLAGS takes target flags such as -march without replacing the
+# flags below.
+OPT ?= -O2
+EXTRA_CFLAGS ?=
+
 ifeq ($(PLATFORM),windows)
-CFLAGS = -O2 -std=c99 -MMD -MP -Werror -Wno-unused-function \
-	$(addprefix -I,$(C_INCLUDES)) $(addprefix -D,$(C_DEFS))
+CFLAGS = $(OPT) -std=c99 -MMD -MP -Werror -Wno-unused-function \
+	$(addprefix -I,$(C_INCLUDES)) $(addprefix -D,$(C_DEFS)) $(EXTRA_CFLAGS)
 else
-CFLAGS = -fPIC -O2 -Werror -Wno-unused-function \
-	$(addprefix -I,$(C_INCLUDES)) $(addprefix -D,$(C_DEFS))
+CFLAGS = -fPIC $(OPT) -MMD -MP -Werror -Wno-unused-function \
+	$(addprefix -I,$(C_INCLUDES)) $(addprefix -D,$(C_DEFS)) $(EXTRA_CFLAGS)
 endif
 
 ifeq ($(PLATFORM),windows)
@@ -84,9 +89,11 @@ endif
 $(BUILD_DIR)/$(TARGET)_$(PLATFORM)_$(ARCH)$(EXT): $(OBJS) Makefile
 	$(CC) $(OBJS) -o $@ $(LDFLAGS)
 
-$(BUILD_DIR)/%.o: %.c Makefile
-	$(MKDIR_P) "$(dir $@)"
+$(BUILD_DIR)/%.o: %.c Makefile | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD_DIR):
+	$(MKDIR_P) "$(BUILD_DIR)"
 
 .PHONY: clean
 
