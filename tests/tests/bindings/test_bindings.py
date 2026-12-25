@@ -1,3 +1,5 @@
+import inspect
+import re
 from binascii import hexlify
 from unittest import TestCase, skipUnless
 from embit.util import ctypes_secp256k1, secp256k1
@@ -137,6 +139,45 @@ class BindingsTest(TestCase):
         # sign/recover roundtrip: the recovered pubkey matches the secret's pubkey
         expected_pub = ctypes_secp256k1.ec_pubkey_create(secret)
         self.assertEqual(ctypes_secp256k1.ecdsa_recover(sig, msg), expected_pub)
+
+        # compact serialize/parse/convert roundtrip
+        compact, recid = ctypes_secp256k1.ecdsa_recoverable_signature_serialize_compact(
+            sig
+        )
+        self.assertEqual(len(compact), 64)
+        self.assertIn(recid, (0, 1, 2, 3))
+        parsed = ctypes_secp256k1.ecdsa_recoverable_signature_parse_compact(
+            compact, recid
+        )
+        self.assertEqual(parsed, sig)
+        normal = ctypes_secp256k1.ecdsa_recoverable_signature_convert(parsed)
+        self.assertTrue(ctypes_secp256k1.ecdsa_verify(normal, msg, expected_pub))
+
+    def test_called_functions_declare_argtypes(self):
+        """Without argtypes ctypes passes the context, a pointer, as a C int."""
+        source = inspect.getsource(ctypes_secp256k1)
+        names = set(re.findall(r"_secp\.(secp256k1_\w+)\(", source))
+        self.assertIn("secp256k1_ecdsa_signature_normalize", names)
+        for name in sorted(names):
+            if hasattr(ctypes_secp256k1._secp, name):
+                func = getattr(ctypes_secp256k1._secp, name)
+                self.assertIsNotNone(func.argtypes, name)
+
+    def test_signature_normalize(self):
+        secret = b"1" * 32
+        msg = b"2" * 32
+        pub = ctypes_secp256k1.ec_pubkey_create(secret)
+        sig = ctypes_secp256k1.ecdsa_sign(msg, secret)
+        compact = ctypes_secp256k1.ecdsa_signature_serialize_compact(sig)
+        # the same signature with a high S: (r, n - s)
+        n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+        high_s = n - int.from_bytes(compact[32:], "big")
+        high = ctypes_secp256k1.ecdsa_signature_parse_compact(
+            compact[:32] + high_s.to_bytes(32, "big")
+        )
+        self.assertFalse(ctypes_secp256k1.ecdsa_verify(high, msg, pub))
+        self.assertEqual(ctypes_secp256k1.ecdsa_signature_normalize(high), sig)
+        self.assertEqual(ctypes_secp256k1.ecdsa_signature_normalize(sig), sig)
 
 
 class WrapperImportTest(TestCase):

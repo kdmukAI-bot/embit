@@ -8,8 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.8.2+seedsigner.1] - 2026-12-25
 
 SeedSigner's fork of 0.8.2, on the `seedsigner-0.8.2` branch of
-`kdmukAI-bot/embit`. The bindings are unchanged from 0.8.2, so the library
-must come from the 2021 sources this fork pins.
+`kdmukAI-bot/embit`. The bindings still call 0.8.2's libsecp256k1 API, so the
+library must come from the 2021 sources this fork pins.
 
 ### Removed
 
@@ -34,6 +34,21 @@ must come from the 2021 sources this fork pins.
   `secp256k1/sha256/`. `docker/build.sh` and CI fail on a mismatch.
 - Run the tests in CI with the hash-checked libraries on Linux x86_64 and
   arm64, macOS arm64 and x86_64, and Windows x86_64.
+
+### Fixed
+
+- Declare the ctypes argument types as libsecp256k1 does, taken from embit's
+  `hardened` branch (commits `2f7c9e0` and `3e96aab`):
+  - `ecdsa_recoverable_signature_serialize_compact` wrote the recovery id, a C
+    `int`, into a one-byte buffer.
+  - `ecdh` and `ecdsa_signature_normalize` passed the context, a pointer, as a
+    C `int`. On 64-bit Windows `ecdh` raised `OverflowError` (embit issue
+    #177).
+  - `ec_pubkey_parse`, `ecdsa_signature_parse_der`, and the Liquid range proof
+    functions declared their `size_t` arguments as `int`, `unsigned int`, or
+  `uint64_t`.
+  - The optional modules catch only `AttributeError`, so a bad declaration
+    raises instead of leaving a function undeclared.
 
 ### Changed
 
