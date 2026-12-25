@@ -3,17 +3,18 @@
 # ctypes backend wraps). Replaces shipped prebuilt binaries: consumers run this
 # container to compile their own .so/.dll for their target.
 #
-# Targets supported (Linux + Windows + ARM):
+# Targets supported (Linux + Windows + ARM + macOS):
 #   - linux/amd64        (x86_64)
 #   - linux/arm/v7       (Pi 2/3 -- armv7l)
 #   - linux/arm64        (aarch64)
 #   - windows/amd64      (mingw cross to .dll)
+#   - macos/arm64        (zig cross to .dylib)
+#   - macos/x86_64       (zig cross to .dylib)
 #
-# macOS targets are deliberately NOT supported by this image -- Apple's
-# licensing makes Mach-O cross-compilation from Linux awkward, and the native
-# `make` workflow on a Mac is fast enough that the isolation gain isn't worth
-# the third-party toolchain dependency. See docker/README.md for the macOS
-# instructions.
+# The macOS libraries come from zig, a pinned third-party toolchain. It needs
+# no Apple SDK, and a pinned zig gives macOS hashes that anyone can reproduce
+# on Linux; a native build depends on the Mac's Xcode version. A native `make`
+# on a Mac still works. See docker/README.md.
 #
 # This image is NOT invoked automatically by `pip install embit`. It is a
 # deliberate manual step. See docker/README.md.
@@ -100,6 +101,25 @@ RUN set -eux; \
 
 ENV PATH="/usr/lib/ccache:${PATH}"
 ENV CCACHE_DIR=/ccache
+
+# zig cross-compiles the macOS libraries. It ships the macOS headers and
+# linker stubs it needs. The tarball is ziglang.org's own build, pinned by
+# version and sha256; bumping either is a deliberate maintainer action, and
+# it changes the committed macOS hashes.
+ARG ZIG_VERSION=0.14.1
+ARG ZIG_SHA256=24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c
+RUN set -eux; \
+    curl -fsSL --retry 5 -o /tmp/zig.tar.xz \
+        "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"; \
+    echo "${ZIG_SHA256}  /tmp/zig.tar.xz" | sha256sum -c -; \
+    mkdir -p /opt/zig; \
+    tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1; \
+    rm /tmp/zig.tar.xz
+
+ENV PATH="/opt/zig:${PATH}"
+# zig keeps a build cache. /tmp is writable whatever uid the container runs as.
+ENV ZIG_GLOBAL_CACHE_DIR=/tmp/zig-cache
+ENV ZIG_LOCAL_CACHE_DIR=/tmp/zig-cache
 
 # Pre-create the ccache directory world-writable (sticky bit, like /tmp) so
 # the container works correctly whether it runs as root, as the host uid via

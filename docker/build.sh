@@ -8,12 +8,12 @@
 # sha256 before it builds.
 #
 # Output lands at:
-#   secp256k1/build/<source>/libsecp256k1_<platform>_<arch>.{so,dll}
+#   secp256k1/build/<source>/libsecp256k1_<platform>_<arch>.{so,dll,dylib}
 # (the Makefile decides the filename based on PLATFORM and ARCH it sees.)
 #
-# amd64 and windows builds are also copied to secp256k1/.libs/, where the
-# embit ctypes loader looks first. ARM builds are not: they are for another
-# device, and a copy there would replace the build host's library.
+# amd64, windows, and macOS builds are also copied to secp256k1/.libs/, where
+# the embit ctypes loader looks first. Linux ARM builds are not: they are for
+# another device, and a copy there would replace the build host's library.
 #
 # Run inside the docker image:
 #   docker run --rm -v "$PWD":/embit -v "$PWD/.ccache":/ccache embit-libsecp <target>
@@ -24,6 +24,8 @@
 #   armv7l       Cross-compile for Raspberry Pi 2/3 / armhf
 #   aarch64      Cross-compile for arm64 (Pi 4/5, modern ARM Linux)
 #   windows      Cross-compile to .dll via mingw-w64
+#   macos-arm64  Cross-compile for Apple Silicon Macs via zig
+#   macos-x86_64 Cross-compile for Intel Macs via zig
 #   all          Build every target above in sequence into
 #                secp256k1/build/<source>/ without overwriting secp256k1/.libs/.
 #                Individual failures do not abort the run; the script exits
@@ -31,8 +33,8 @@
 #                invocation surfaces every broken target at once.
 #   --help       Show this message
 #
-# macOS and ARMv6 (Raspberry Pi Zero / Pi 1) targets are not supported by
-# this container -- build natively on the device with the existing
+# ARMv6 (Raspberry Pi Zero / Pi 1) targets are not supported by this
+# container -- build natively on the device with the existing
 # secp256k1/Makefile. See docker/README.md.
 
 set -euo pipefail
@@ -58,7 +60,7 @@ shift || true
 # target, then exit non-zero at the end if anything failed.
 if [ "${TARGET}" = "all" ]; then
     rc=0
-    for t in amd64 armv7l aarch64 windows; do
+    for t in amd64 armv7l aarch64 windows macos-arm64 macos-x86_64; do
         echo ""
         echo "===== build.sh: ${t} ====="
         EMBIT_SKIP_STAGE=1 "$0" "${t}" "$@" || rc=$?
@@ -116,11 +118,28 @@ case "${TARGET}" in
         MAKE_ARGS=(CROSS_DLL=1)
         BUILT_NAME=libsecp256k1_windows_amd64.dll
         ;;
-    darwin-*|macos-*)
-        echo "ERROR: macOS targets are not built inside this container." >&2
-        echo "       Build natively on a Mac: 'cd secp256k1 && make'." >&2
-        echo "       See docker/README.md for details." >&2
-        exit 1
+    macos-arm64|darwin-arm64)
+        # -s strips the symbol table: without it, a temporary path zig uses
+        # ends up in the symbols and in the library's UUID, so the hash
+        # changes from build to build. macOS 11 is the first release for
+        # Apple Silicon; zig's default minimum (13.0) would leave out Macs
+        # still on 11 or 12.
+        MAKE_ARGS=(
+            PLATFORM=darwin
+            ARCH=arm64
+            "CC=zig cc -target aarch64-macos.11.0"
+            "EXTRA_LDFLAGS=-s"
+        )
+        BUILT_NAME=libsecp256k1_darwin_arm64.dylib
+        ;;
+    macos-x86_64|darwin-x86_64)
+        MAKE_ARGS=(
+            PLATFORM=darwin
+            ARCH=x86_64
+            "CC=zig cc -target x86_64-macos.11.0"
+            "EXTRA_LDFLAGS=-s"
+        )
+        BUILT_NAME=libsecp256k1_darwin_x86_64.dylib
         ;;
     *)
         echo "ERROR: unknown target '${TARGET}'" >&2
@@ -165,7 +184,7 @@ fi
 # ARM builds are for another device: staging one would replace the library
 # the build host itself loads.
 case "${BUILT_NAME}" in
-    *_x86_64.so|*.dll) ;;
+    *_x86_64.so|*.dll|*.dylib) ;;
     *)
         EMBIT_SKIP_STAGE=1
         echo "Not staged: ${BUILT_NAME} is a cross build, copy it to the device yourself."
@@ -176,8 +195,9 @@ if [ "${EMBIT_SKIP_STAGE:-0}" != "1" ]; then
     case "${BUILT_NAME}" in
         *.so)  STAGED_NAME=libsecp256k1.so ;;
         *.dll) STAGED_NAME=libsecp256k1.dll ;;
+        *.dylib) STAGED_NAME=libsecp256k1.dylib ;;
         *)
-            echo "ERROR: unexpected BUILT_NAME '${BUILT_NAME}' (no .so/.dll extension)" >&2
+            echo "ERROR: unexpected BUILT_NAME '${BUILT_NAME}' (no .so/.dll/.dylib extension)" >&2
             exit 1
             ;;
     esac
@@ -192,7 +212,7 @@ fi
 # Surface a brief summary of what was built and where.
 echo ""
 echo "Built artifacts:"
-find "${SECP_DIR}/${BUILD_DIR}" -maxdepth 1 -type f \( -name '*.so' -o -name '*.dll' \) -print
+find "${SECP_DIR}/${BUILD_DIR}" -maxdepth 1 -type f \( -name '*.so' -o -name '*.dll' -o -name '*.dylib' \) -print
 
 if command -v ccache >/dev/null 2>&1; then
     echo ""
