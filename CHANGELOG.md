@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   updates on signing.
 - Add a pinned Docker build environment under `docker/` that builds
   `libsecp256k1` for Linux (x86_64, armv7l, aarch64) and Windows.
+- The Docker build environment also builds macOS libraries (arm64 and
+  x86_64) with a pinned zig, and compares every build with a hash committed
+  in `secp256k1/sha256/`. CI fails on a mismatch and runs the tests with these
+  libraries on Linux arm64, macOS arm64 and x86_64, and Windows x86_64.
+- Add a `SOURCE` build option: `zkp` (the default) or plain
+  `bitcoin-core/secp256k1` v0.8.0, for builds that don't need Liquid.
 
 ### Changed
 
@@ -36,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (2026-11-20) and adapt the ctypes bindings to its API. A library built from
   the previous pin is refused at import time and must be rebuilt. A current
   system `libsecp256k1` now works for everything but Liquid.
+- Pin the libsecp256k1 sources in `secp256k1/sources.mk`, by full commit ID
+  and by the sha256 of GitHub's archive of that commit, in place of the
+  `secp256k1-zkp` submodule. The Makefile downloads the archive and checks it
+  before every unpack. `make -C secp256k1 fetch` downloads it ahead of time.
+- The repo-local library path that the loader checks first moves from
+  `secp256k1/secp256k1-zkp/.libs/` to `secp256k1/.libs/`.
 - `secp256k1/Makefile` builds only the modules `embit` binds, with the
   smallest precomputed tables. `ECMULT_WINDOW_SIZE`, `COMB_BLOCKS`,
   `COMB_TEETH`, `OPT` and `EXTRA_CFLAGS` can be set on the `make` command line.

@@ -35,7 +35,7 @@ the library, such as `embit.bip39` and `embit.bech32`, import without it.
 
 ctypes library discovery order is:
 
-1. `secp256k1/secp256k1-zkp/.libs` (repo-local build outputs)
+1. `secp256k1/.libs` (repo-local build outputs)
 2. system loader (`libsecp256k1`)
 3. system loader (`secp256k1`)
 4. `src/embit/util/prebuilt/*` (compatibility-only path; no binaries are shipped in package artifacts)
@@ -46,7 +46,8 @@ Build options:
   Fast and dependency-light; recommended for macOS and Linux x86_64
   development.
 - **Docker container** -- the self-contained cross-compile environment in
-  [`docker/`](./docker/README.md) covers ARMv7, aarch64, and Windows.
+  [`docker/`](./docker/README.md) covers ARMv7, aarch64, Windows, and macOS
+  (with zig), and compares each build with a hash committed in the repo.
   Recommended for those ARM targets and for Windows builds. ARMv6 (Pi Zero)
   is built natively on the device.
   See the Docker README for an honest accounting of what is and isn't

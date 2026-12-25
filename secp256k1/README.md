@@ -8,7 +8,7 @@ If `libsecp256k1` is missing, importing `embit.util.secp256k1` (or any module
 that depends on it, such as `embit.ec`) fails fast with
 `embit.util.secp256k1.Libsecp256k1NotAvailable` (a subclass of `ImportError`)
 whose message describes how to build or install the library (pointing to
-`docker/README.md` and `secp256k1/secp256k1-zkp/.libs/`). This is a
+`docker/README.md` and `secp256k1/.libs/`). This is a
 build/setup error -- a deployment without `libsecp256k1` is broken and
 should never reach an end user.
 
@@ -23,27 +23,28 @@ should never reach an end user.
 | Windows (.dll)                        | **Docker container** -- mingw cross-compile, see [`../docker/README.md`](../docker/README.md). |
 | Microcontroller (STM32, ESP32, etc.)  | **Built separately in the firmware project's own build environment.** See "Microcontroller targets" below. |
 
-## Clone `embit` recursively
+## Sources
 
-We use the **libsecp256k1** fork --
-[**secp256k1-zkp**](https://github.com/ElementsProject/secp256k1-zkp) -- because
-Liquid support needs its extra crypto modules (generator, pedersen,
-rangeproof, surjectionproof).
+`secp256k1/sources.mk` names each libsecp256k1 source that the build can use,
+with its full commit ID and the sha256 of GitHub's archive of that commit.
+`SOURCE` picks one:
 
-Start by cloning `embit` with `--recursive`:
+| `SOURCE`        | Repository                                                                  | Use case                                                                                  |
+| --------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `zkp` (default) | [`ElementsProject/secp256k1-zkp`](https://github.com/ElementsProject/secp256k1-zkp) | Adds the cryptography modules Liquid needs (generator, pedersen, rangeproof, surjectionproof) |
+| `bitcoin-core`  | [`bitcoin-core/secp256k1`](https://github.com/bitcoin-core/secp256k1)       | Everything except Liquid                                                                  |
+
+The first build downloads the archive, checks its sha256, and unpacks it into
+`secp256k1/source/`, which git ignores. Later builds check the hash again and
+need no network access. To download ahead of time, for example before going
+offline:
 
 ```sh
-git clone --recursive https://github.com/diybitcoinhardware/embit.git
+make -C secp256k1 fetch
+make -C secp256k1 SOURCE=bitcoin-core fetch
 ```
 
-If you already cloned without `--recursive`, run:
-
-```sh
-git submodule update --init --recursive
-```
-
-If you see `make: *** No rule to make target 'build/secp256k1.o'`, the
-submodule isn't initialized -- run the line above first.
+A plain `git clone` is enough; there is no submodule.
 
 ## Native build (Linux, macOS)
 
@@ -55,15 +56,24 @@ Every command in this document runs from the `embit` root:
 make -C secp256k1
 ```
 
-Output lands at `secp256k1/build/libsecp256k1_<platform>_<arch>.{so,dylib}`.
+For the `bitcoin-core` source:
 
-A library built from an older submodule commit is refused at import time, so
-rebuild after every submodule bump.
+```sh
+make -C secp256k1 SOURCE=bitcoin-core
+```
+
+Output lands at
+`secp256k1/build/<source>/libsecp256k1_<platform>_<arch>.{so,dylib}`.
+
+A library built from an older libsecp256k1 commit is refused at import time.
+`make` rebuilds when `sources.mk` changes, so run it again after pulling a new
+pin.
 
 ### Build configuration
 
 The Makefile enables only the modules `embit` binds (ECDH, recovery,
-extrakeys, schnorrsig, generator, rangeproof, surjectionproof) and uses the
+extrakeys, schnorrsig, plus generator, rangeproof, and surjectionproof with
+the `zkp` source) and uses the
 smallest precomputed tables libsecp256k1 offers, so that flash-limited devices
 can share the configuration. To change it, run `make -C secp256k1 clean`,
 then pass variables to `make -C secp256k1`:
@@ -78,39 +88,40 @@ then pass variables to `make -C secp256k1`:
 ### Clean
 
 ```sh
-make -C secp256k1 clean
+make -C secp256k1 clean       # build outputs
+make -C secp256k1 distclean   # build outputs and downloaded sources
 ```
 
 ## Make `embit` find your built library (all platforms)
 
 **This step applies to every build path -- native or Docker, Linux, macOS, or
-Windows.** The Makefile writes its output to `secp256k1/build/`, but
+Windows.** The Makefile writes its output to `secp256k1/build/<source>/`, but
 `embit`'s ctypes loader searches a different set of paths in this order:
 
-1. `secp256k1/secp256k1-zkp/.libs/libsecp256k1.{so,dylib,dll}` (autotools convention)
+1. `secp256k1/.libs/libsecp256k1.{so,dylib,dll}`
 2. System loader (`ctypes.util.find_library("libsecp256k1")` then `"secp256k1"`)
 3. `src/embit/util/prebuilt/` (compatibility-only path; no binaries shipped)
 
 After building, copy or symlink the artifact into the `.libs/` path so the
-loader finds your zkp build first. (The Docker container's `build.sh`
-wrapper does this for `amd64` and `windows` builds. For ARM builds and native
+loader finds your build first. (The Docker container's `build.sh`
+wrapper does this for `amd64`, `windows`, and macOS builds. For ARM builds and native
 `make` you'll need to run the `cp` yourself, on the device the library is
 for.) Examples (substitute the actual filename for your platform):
 
 ```sh
-mkdir -p secp256k1/secp256k1-zkp/.libs
+mkdir -p secp256k1/.libs
 
 # macOS Apple Silicon
-cp secp256k1/build/libsecp256k1_darwin_arm64.dylib \
-   secp256k1/secp256k1-zkp/.libs/libsecp256k1.dylib
+cp secp256k1/build/zkp/libsecp256k1_darwin_arm64.dylib \
+   secp256k1/.libs/libsecp256k1.dylib
 
 # Linux x86_64
-cp secp256k1/build/libsecp256k1_linux_x86_64.so \
-   secp256k1/secp256k1-zkp/.libs/libsecp256k1.so
+cp secp256k1/build/zkp/libsecp256k1_linux_x86_64.so \
+   secp256k1/.libs/libsecp256k1.so
 
 # Raspberry Pi Zero (built on the device)
-cp secp256k1/build/libsecp256k1_linux_armv6l.so \
-   secp256k1/secp256k1-zkp/.libs/libsecp256k1.so
+cp secp256k1/build/zkp/libsecp256k1_linux_armv6l.so \
+   secp256k1/.libs/libsecp256k1.so
 ```
 
 Alternatively, install the artifact to a standard system library location
@@ -124,9 +135,9 @@ do the `.libs/` copy step above. Homebrew ships upstream
 `bitcoin-core/secp256k1`, which `embit` can load, but which has none of the
 ZKP/Liquid modules (generator, pedersen, rangeproof, surjectionproof). If the
 loader finds only Homebrew's version, everything Liquid is missing and the
-Liquid tests are skipped.
+Liquid tests are skipped, as they are with `SOURCE=bitcoin-core`.
 
-Staging your build at `secp256k1/secp256k1-zkp/.libs/libsecp256k1.dylib`
+Staging your build at `secp256k1/.libs/libsecp256k1.dylib`
 puts it ahead of the system loader and avoids that.
 
 ## Cross-compilation
@@ -134,8 +145,10 @@ puts it ahead of the system loader and avoids that.
 For ARM (Raspberry Pi, embedded) and Windows targets, use the Docker
 container at [`../docker/README.md`](../docker/README.md). It bundles all
 required cross-toolchains and exposes a single-command wrapper
-(`build.sh armv7l`, `build.sh windows`, etc.). See its
-"Reproducibility properties" section for what's pinned.
+(`build.sh armv7l`, `build.sh windows`, etc.). It also builds the macOS
+libraries, with zig, and compares every build with the hashes committed in
+`secp256k1/sha256/`. See its "Reproducibility properties" section for what's
+pinned.
 
 ## Microcontroller targets
 

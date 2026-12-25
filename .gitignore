@@ -136,8 +136,11 @@ src/embit/util/prebuilt/*.so
 src/embit/util/prebuilt/*.dylib
 src/embit/util/prebuilt/*.dll
 
-## Docker builder artifacts: locally-built libsecp256k1 binaries and ccache
-## state. Neither should ever be committed.
+## Docker builder artifacts: locally-built libsecp256k1 binaries, the staged
+## copy the loader finds, downloaded sources, and ccache state. None of them
+## should ever be committed.
+secp256k1/.libs/
+secp256k1/source/
 secp256k1/build/
 .ccache/
 

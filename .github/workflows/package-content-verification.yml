@@ -6,7 +6,6 @@ on:
       - master
     paths:
       - ".github/workflows/**"
-      - ".gitmodules"
       - "pyproject.toml"
       - "setup.py"
       - "MANIFEST.in"
@@ -18,7 +17,6 @@ on:
   pull_request:
     paths:
       - ".github/workflows/**"
-      - ".gitmodules"
       - "pyproject.toml"
       - "setup.py"
       - "MANIFEST.in"
@@ -45,8 +43,10 @@ jobs:
           cache: pip
           cache-dependency-path: constraints-dev.txt
 
-      - name: Verify vendored submodule URL
-        run: grep -nE '^[[:space:]]*url = https://github.com/ElementsProject/secp256k1-zkp\.git$' .gitmodules
+      - name: Verify the libsecp256k1 source repositories
+        run: |
+          grep -nE '^BITCOIN_CORE_REPO += bitcoin-core/secp256k1$' secp256k1/sources.mk
+          grep -nE '^ZKP_REPO += ElementsProject/secp256k1-zkp$' secp256k1/sources.mk
 
       - name: Install pinned CI dependencies
         run: python -m pip install --require-hashes -r constraints-dev.txt

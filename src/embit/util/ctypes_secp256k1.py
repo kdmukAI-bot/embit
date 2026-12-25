@@ -62,7 +62,6 @@ def _iter_local_library_paths():
             "..",
             "..",
             "secp256k1",
-            "secp256k1-zkp",
             ".libs",
         )
     )
@@ -95,7 +94,7 @@ def _iter_prebuilt_library_paths():
 def _library_search_order():
     """
     Ordered candidates for auditability:
-      1) repo-local secp256k1-zkp/.libs artifacts
+      1) repo-local secp256k1/.libs artifacts
       2) system loader query: libsecp256k1
       3) system loader query: secp256k1
       4) in-tree prebuilt artifacts
